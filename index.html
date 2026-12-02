@@ -149,7 +149,8 @@
     <h3>✏️ ขอแก้ไขเวลา</h3><div class="muted" id="fxDay"></div>
     <label>ขอแก้</label>
     <div class="seg"><button id="fxIn" class="on" onclick="fxKind('in')">เข้างาน</button><button id="fxOut" onclick="fxKind('out')">ออกงาน</button><button id="fxBoth" onclick="fxKind('both')">เข้า + ออก</button></div>
-    <div id="fxCame"><label>มาถึงกี่โมง</label><input id="fxTime" type="time" value="07:50" oninput="fxKind(fxK)"></div>
+    <div id="fxCame"><label>มาถึงกี่โมง</label><input id="fxTime" type="time" value="08:00" oninput="fxKind(fxK)"></div>
+    <div id="fxLeft" style="display:none"><label>ออกงานกี่โมง</label><input id="fxTimeOut" type="time" value="17:00" oninput="fxKind(fxK)"></div>
     <div id="fxRule" style="margin-top:12px;background:#ecfdf5;border-radius:12px;padding:12px;color:#134e4a;font-size:16px;line-height:1.5"></div>
     <label>เหตุผล</label><textarea id="fxWhy" maxlength="300" placeholder="เช่น ลืมกดตอนเข้างาน มาถึงออฟฟิศ 07:50"></textarea>
     <label>รูปหลักฐาน (ถ้ามี)</label>
@@ -197,7 +198,7 @@
   }});
 </script>
 <script>
-  var BUILD = '57b77db545';
+  var BUILD = '99fe2cc51e';
   function checkUpdate() {
     try {
       fetch(location.pathname + '?_=' + Date.now(), {cache: 'no-store'}).then(function (r) { return r.text(); })
@@ -633,19 +634,20 @@
     // 'both' = ลืมกดทั้งเข้าและออก ขอครั้งเดียว (HR 2026-12-02)
     fxK = k; el('fxIn').className = k === 'in' ? 'on' : ''; el('fxOut').className = k === 'out' ? 'on' : '';
     el('fxBoth').className = k === 'both' ? 'on' : '';
+    // HR 2026-12-02: ใช้เวลาที่พนักงานใส่เองทั้งเข้า/ออก · ขึ้นกฎบริษัทเตือนไว้ · HR อนุมัติตามหลักฐาน
     el('fxCame').style.display = k !== 'out' ? 'block' : 'none';
-    var came = el('fxTime').value, base = fxInTime();
-    var inTxt = came && came > base
-        ? 'มาสาย → นับตามเวลาที่มาจริง<br>เวลาเข้าจะเป็น <b>' + came + ' น.</b>'
-        : 'ลืมกดเข้าแต่มาก่อน ' + myShift()[0] + ' น. (ตามกฎบริษัท)<br>ปรับเวลาเข้าเป็น <b>' + base + ' น.</b> (นับสาย 10 นาที)'
-          + '<br><span class="muted">ยกเว้น<b>วันแรกที่ลงทะเบียนแอป</b> ระบบใช้เวลาที่มาจริง</span>';
-    var outTxt = 'ลืมกดออก (ตามกฎบริษัท)<br>ปรับเวลาออกเป็น <b>' + myShift()[1] + ' น.</b> (ไม่เกิน 2 ครั้ง/เดือน)';
+    el('fxLeft').style.display = k !== 'in' ? 'block' : 'none';
+    var came = el('fxTime').value, left = el('fxTimeOut').value, base = fxInTime();
+    var inTxt = 'เวลาเข้าจะเป็น <b>' + (came || '--:--') + ' น.</b>'
+      + '<br><span style="color:#92400e">⚠️ กฎบริษัท: ลืมกดเข้า ปกติปรับเป็น ' + base + ' น. (สาย 10 นาที) — HR พิจารณาตามหลักฐาน</span>';
+    var outTxt = 'เวลาออกจะเป็น <b>' + (left || '--:--') + ' น.</b>'
+      + '<br><span style="color:#92400e">⚠️ กฎบริษัท: ลืมกดออก ปกติปรับเป็น ' + myShift()[1] + ' น. ไม่เกิน 2 ครั้ง/เดือน — HR พิจารณาตามหลักฐาน</span>';
     el('fxRule').innerHTML = k === 'in' ? inTxt : k === 'out' ? outTxt : inTxt + '<hr style="border:0;border-top:1px solid #a7f3d0;margin:8px 0">' + outTxt;
   }
   function fxOpen(iso) {
     var p = iso.split('-');
     el('fxDay').textContent = 'วันที่ ' + (+p[2]) + ' ' + MONF[+p[1] - 1] + ' ' + (+p[0] + 543);
-    el('fx').dataset.d = iso; el('fxTime').value = '07:50'; fxKind('in'); el('fxWhy').value = '';
+    el('fx').dataset.d = iso; el('fxTime').value = myShift()[0]; el('fxTimeOut').value = myShift()[1]; fxKind('in'); el('fxWhy').value = '';
     fxImg = ''; el('fxPrev').style.display = 'none'; el('fxMsg').textContent = ''; el('fxGo').disabled = false;
     el('fx').style.display = 'flex';
   }
@@ -668,6 +670,8 @@
   function fxSend() {
     var why = el('fxWhy').value.trim();
     if (fxK !== 'out' && !el('fxTime').value) { el('fxMsg').textContent = '⚠️ ใส่เวลาที่มาถึง'; return; }
+    if (fxK !== 'in' && !el('fxTimeOut').value) { el('fxMsg').textContent = '⚠️ ใส่เวลาออกงาน'; return; }
+    if (fxK === 'both' && el('fxTimeOut').value <= el('fxTime').value) { el('fxMsg').textContent = '⚠️ เวลาออกต้องหลังเวลาเข้า'; return; }
     if (why.length < 3) { el('fxMsg').textContent = '⚠️ ใส่เหตุผล'; return; }
     el('fxGo').disabled = true; el('fxMsg').textContent = '⏳ กำลังส่ง...';
     google.script.run.withSuccessHandler(function (r) {
@@ -677,7 +681,7 @@
     }).withFailureHandler(function (e) {
       el('fxGo').disabled = false;
       el('fxMsg').textContent = '❌ ' + (e && e.message ? e.message : 'ส่งไม่สำเร็จ ลองใหม่');
-    }).requestFix(phone(), {date: el('fx').dataset.d, kind: fxK, time: el('fxTime').value, reason: why,
+    }).requestFix(phone(), {date: el('fx').dataset.d, kind: fxK, time: el('fxTime').value, timeOut: el('fxTimeOut').value, reason: why,
       photo: fxImg, dev: device()});
   }
   function daysAgo(n) {
