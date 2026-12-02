@@ -148,7 +148,7 @@
   <div id="fx"><div class="sheet">
     <h3>✏️ ขอแก้ไขเวลา</h3><div class="muted" id="fxDay"></div>
     <label>ขอแก้</label>
-    <div class="seg"><button id="fxIn" class="on" onclick="fxKind('in')">เวลาเข้างาน</button><button id="fxOut" onclick="fxKind('out')">เวลาออกงาน</button></div>
+    <div class="seg"><button id="fxIn" class="on" onclick="fxKind('in')">เข้างาน</button><button id="fxOut" onclick="fxKind('out')">ออกงาน</button><button id="fxBoth" onclick="fxKind('both')">เข้า + ออก</button></div>
     <div id="fxCame"><label>มาถึงกี่โมง</label><input id="fxTime" type="time" value="07:50" oninput="fxKind(fxK)"></div>
     <div id="fxRule" style="margin-top:12px;background:#ecfdf5;border-radius:12px;padding:12px;color:#134e4a;font-size:16px;line-height:1.5"></div>
     <label>เหตุผล</label><textarea id="fxWhy" maxlength="300" placeholder="เช่น ลืมกดตอนเข้างาน มาถึงออฟฟิศ 07:50"></textarea>
@@ -197,7 +197,7 @@
   }});
 </script>
 <script>
-  var BUILD = '4c5611c03d';
+  var BUILD = '57b77db545';
   function checkUpdate() {
     try {
       fetch(location.pathname + '?_=' + Date.now(), {cache: 'no-store'}).then(function (r) { return r.text(); })
@@ -630,15 +630,17 @@
     return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2);
   }
   function fxKind(k) {
+    // 'both' = ลืมกดทั้งเข้าและออก ขอครั้งเดียว (HR 2026-12-02)
     fxK = k; el('fxIn').className = k === 'in' ? 'on' : ''; el('fxOut').className = k === 'out' ? 'on' : '';
-    el('fxCame').style.display = k === 'in' ? 'block' : 'none';
+    el('fxBoth').className = k === 'both' ? 'on' : '';
+    el('fxCame').style.display = k !== 'out' ? 'block' : 'none';
     var came = el('fxTime').value, base = fxInTime();
-    el('fxRule').innerHTML = k === 'in'
-      ? (came && came > base
+    var inTxt = came && came > base
         ? 'มาสาย → นับตามเวลาที่มาจริง<br>เวลาเข้าจะเป็น <b>' + came + ' น.</b>'
         : 'ลืมกดเข้าแต่มาก่อน ' + myShift()[0] + ' น. (ตามกฎบริษัท)<br>ปรับเวลาเข้าเป็น <b>' + base + ' น.</b> (นับสาย 10 นาที)'
-          + '<br><span class="muted">ยกเว้น<b>วันแรกที่ลงทะเบียนแอป</b> ระบบใช้เวลาที่มาจริง</span>')
-      : 'ตามกฎบริษัท: ลืมกดออก<br>ปรับเวลาออกเป็น <b>' + myShift()[1] + ' น.</b> (ไม่เกิน 2 ครั้ง/เดือน)';
+          + '<br><span class="muted">ยกเว้น<b>วันแรกที่ลงทะเบียนแอป</b> ระบบใช้เวลาที่มาจริง</span>';
+    var outTxt = 'ลืมกดออก (ตามกฎบริษัท)<br>ปรับเวลาออกเป็น <b>' + myShift()[1] + ' น.</b> (ไม่เกิน 2 ครั้ง/เดือน)';
+    el('fxRule').innerHTML = k === 'in' ? inTxt : k === 'out' ? outTxt : inTxt + '<hr style="border:0;border-top:1px solid #a7f3d0;margin:8px 0">' + outTxt;
   }
   function fxOpen(iso) {
     var p = iso.split('-');
@@ -665,7 +667,7 @@
   }
   function fxSend() {
     var why = el('fxWhy').value.trim();
-    if (fxK === 'in' && !el('fxTime').value) { el('fxMsg').textContent = '⚠️ ใส่เวลาที่มาถึง'; return; }
+    if (fxK !== 'out' && !el('fxTime').value) { el('fxMsg').textContent = '⚠️ ใส่เวลาที่มาถึง'; return; }
     if (why.length < 3) { el('fxMsg').textContent = '⚠️ ใส่เหตุผล'; return; }
     el('fxGo').disabled = true; el('fxMsg').textContent = '⏳ กำลังส่ง...';
     google.script.run.withSuccessHandler(function (r) {
@@ -812,7 +814,7 @@
     if (r.half) t.push('<span class="rt r">ออกก่อน ' + mtxt(r.early) + ' = ขาดครึ่งวัน</span>');
     else if (r.early) t.push('<span class="rt y">ออกก่อน ' + mtxt(r.early) + '</span>');
     if (r.forgot === 'out') t.push('<span class="rt y">ลืมบันทึกออก (นับถึง ' + CAL.end + ')</span>');
-    if (r.ot) {  // OT ต้องได้รับอนุมัติ: นับเฉพาะที่อนุมัติ
+    if (r.ot || r.otOk) {  // OT ต้องได้รับอนุมัติ: นับเฉพาะที่อนุมัติ (ลืมกดออกแต่ OT อนุมัติแล้วก็ขึ้น)
       if (r.otOk) t.push('<span class="rt g">OT ' + r.otOkTxt + (r.work ? '' : ' (วันหยุด)') + ' · อนุมัติแล้ว</span>');
       else t.push('<span class="rt o">ทำเกินเวลา ' + r.otTxt + ' · ยังไม่ได้อนุมัติ OT (ไม่นับ)</span>');
     }
