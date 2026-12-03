@@ -173,7 +173,7 @@
   </div></div>
   <div id="pv"><div id="pvMsg">กำลังโหลดรูป...</div><img id="pvImg" alt="" style="display:none">
     <button onclick="el('pv').style.display='none'">ปิด</button></div>
-  <div class="foot">Kosin Time Stamp · เวอร์ชัน 2.0 · อัปเดต 3 ธ.ค. 2569</div>
+  <div class="foot">Kosin Time Stamp · เวอร์ชัน 2.1 · อัปเดต 3 ธ.ค. 2569</div>
 </div>
 <script>
   var API = 'https://script.google.com/macros/s/AKfycbxCRmL8V6EJfXZPiqunDdb8vQgbwsF7FYOngL0aQNsvI79rfTCqAPI9meKCCKNYcDzf_A/exec';
@@ -182,7 +182,7 @@
     var ok = function () {}, fail = function () {}, o = {
       withSuccessHandler: function (f) { ok = f; return o; },
       withFailureHandler: function (f) { fail = f; return o; }};
-    ['checkin', 'history', 'myPhoto', 'verifyStaff', 'whoAmI', 'requestFix', 'requestOT', 'namePlace', 'choosePlace'].forEach(function (n) {
+    ['checkin', 'history', 'myPhoto', 'verifyStaff', 'whoAmI', 'requestFix', 'requestOT', 'namePlace', 'choosePlace', 'cancelOT'].forEach(function (n) {
       o[n] = function () {
         // รอเกิน 45 วิ ถือว่าเน็ตค้าง → ยกเลิกแล้วให้หน้าแอปส่งใหม่ (รหัสคำขอเดิม ไม่บันทึกซ้ำ)
         var ac = window.AbortController ? new AbortController() : null;
@@ -198,7 +198,7 @@
   }});
 </script>
 <script>
-  var BUILD = '598218cd43';
+  var BUILD = '29ab360160';
   function checkUpdate() {
     try {
       fetch(location.pathname + '?_=' + Date.now(), {cache: 'no-store'}).then(function (r) { return r.text(); })
@@ -760,13 +760,32 @@
       el('otMsg').textContent = '❌ ' + (e && e.message ? e.message : 'ส่งไม่สำเร็จ ลองใหม่');
     }).requestOT(phone(), {date: el('ot').dataset.d, reason: why, dev: device(), segs: segs});
   }
-  function otTags(list) {
+  // iso = วันที่ (หน้ารายละเอียดวัน) → มีปุ่มยกเลิกถ้าเจ้านายยังไม่พิจารณา
+  function otTags(list, iso) {
     return (list || []).map(function (q) {
+      if (q.status === 'ไม่อนุมัติ' && String(q.note || '').indexOf('พนักงานยกเลิกเอง') === 0) {
+        return '<span class="req" style="background:#e5e7eb;color:#374151">🚫 OT ' + esc(q.from || '') + '–' + esc(q.until) + ' · ยกเลิกแล้ว</span>';
+      }
+      var x = iso && q.status === 'รอเจ้านาย' ? ' <button class="otx" data-otx="' + esc(iso) + '" data-f="' + esc(q.from || '') + '" data-u="' + esc(q.until)
+        + '" style="border:1px solid #b91c1c;background:#fff;color:#b91c1c;border-radius:10px;padding:4px 12px;font-size:14px;margin:3px 0">✕ ยกเลิกคำขอนี้</button>' : '';
       var c = q.status === 'อนุมัติ' ? 'ok' : q.status === 'ไม่อนุมัติ' ? 'no' : 'w';
       var ic = c === 'ok' ? '✅' : c === 'no' ? '❌' : '⏳';
       return '<span class="req ' + c + '">' + ic + ' OT ' + esc(q.from || '') + '–' + esc(q.until) + ' · ' + esc(q.status)
-        + (q.note ? ' (' + esc(q.note) + ')' : '') + '</span>';
+        + (q.note ? ' (' + esc(q.note) + ')' : '') + '</span>' + x;
     }).join('');
+  }
+  function otCancel(b) {
+    var f = b.getAttribute('data-f'), u = b.getAttribute('data-u');
+    if (!confirm('ยกเลิกคำขอ OT ' + f + '–' + u + ' ใช่ไหม? (ขอใหม่ได้ภายใน 7 วัน)')) return;
+    b.disabled = true; b.textContent = '⏳ กำลังยกเลิก...';
+    google.script.run.withSuccessHandler(function () {
+      msg('ok', '🚫 ยกเลิกคำขอ OT ' + esc(f) + '–' + esc(u) + ' แล้ว — ถ้าลงผิด กดขอใหม่ได้เลย');
+      LS.del('histm_' + phone() + '_' + selMonth); loadHistory();
+    }).withFailureHandler(function (e) {
+      b.disabled = false; b.textContent = '✕ ยกเลิกคำขอนี้';
+      alert(e && e.message ? e.message : 'ยกเลิกไม่สำเร็จ ลองใหม่อีกครั้ง');
+      LS.del('histm_' + phone() + '_' + selMonth); loadHistory();
+    }).cancelOT(phone(), {date: b.getAttribute('data-otx'), from: f, until: u, dev: device()});
   }
   function reqTags(list) {
     return (list || []).map(function (q) {
@@ -794,6 +813,8 @@
   document.addEventListener('click', function (e) {
     var b = e.target && e.target.closest ? e.target.closest('[data-ph]') : null;
     if (b) viewPhoto(b.getAttribute('data-ph'));
+    var ox = e.target && e.target.closest ? e.target.closest('[data-otx]') : null;
+    if (ox && !ox.disabled) otCancel(ox);
   });
   function setStatus(today) {
     var s = el('status');
@@ -961,7 +982,7 @@
       var tags = resultTags(x.r);
       if (tags) html += '<div class="tl"><i class="d-shift"></i><div><b>' + (selDay === t ? 'ผลวันนี้' : 'ผลของวันนี้ตามกฎบริษัท') + '</b><br>' + tags + '</div></div>';
       if (x.req && x.req.length) html += '<div class="tl"><i class="d-late"></i><div><b>คำขอแก้ไขเวลา</b><br>' + reqTags(x.req) + '</div></div>';
-      if (x.ot && x.ot.length) html += '<div class="tl"><i class="d-shift"></i><div><b>ขออนุมัติ OT</b><br>' + otTags(x.ot) + '</div></div>';
+      if (x.ot && x.ot.length) html += '<div class="tl"><i class="d-shift"></i><div><b>ขออนุมัติ OT</b><br>' + otTags(x.ot, selDay) +'</div></div>';
     } else if (ty === 'work' && !(x && x.leave)) {
       html += '<div class="tl"><i class="d-none"></i><div class="muted">'
         + (selDay > t ? 'ยังไม่ถึงวันนี้' : 'ไม่มีการกดจากแอป Kosin ในวันนี้') + '</div></div>';
