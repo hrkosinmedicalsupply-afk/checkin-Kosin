@@ -32,6 +32,12 @@
        background:linear-gradient(180deg,#14a993,#0e8a79);color:#fff;font-size:44px;font-weight:800;letter-spacing:3px;
        box-shadow:0 14px 0 #0b4f47,0 22px 30px rgba(0,0,0,.25);cursor:pointer}
   #btn:active{transform:translateY(8px);box-shadow:0 6px 0 #0b4f47,0 10px 16px rgba(0,0,0,.25)}
+  #btn.goIn{background:linear-gradient(180deg,#22c55e,#15803d);box-shadow:0 14px 0 #14532d,0 22px 30px rgba(0,0,0,.25)}
+  #btn.goOut{background:linear-gradient(180deg,#ef4444,#b91c1c);box-shadow:0 14px 0 #7f1d1d,0 22px 30px rgba(0,0,0,.25)}
+  #btn.goIn:active{box-shadow:0 6px 0 #14532d,0 10px 16px rgba(0,0,0,.25)}
+  #btn.goOut:active{box-shadow:0 6px 0 #7f1d1d,0 10px 16px rgba(0,0,0,.25)}
+  .nextAct{text-align:center;font-size:21px;font-weight:bold;margin:-8px 0 16px;line-height:1.4}
+  .nextAct.in{color:#15803d}.nextAct.out{color:#dc2626}
   #btn:disabled{background:#9ca3af;box-shadow:0 14px 0 #6b7280}
   #btn{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;touch-action:manipulation;line-height:1.2}
   #btn.small{font-size:26px;letter-spacing:0}
@@ -132,6 +138,7 @@
     <div id="phoneBox"><input id="phone" type="tel" inputmode="numeric" maxlength="10" placeholder="ใส่เบอร์โทร 10 หลัก"></div>
     <div class="pin" id="pin"></div>
     <div class="status" id="status"><div class="main">กำลังโหลด...</div></div>
+    <div class="nextAct" id="nextAct"></div>
     <button id="btn" onclick="go()">SEND</button>
     <button id="nogps" class="link" style="display:none" onclick="gotGps(null)">ส่งแบบไม่มีพิกัด (ไม่แนะนำ)</button>
     <div id="msg"></div>
@@ -198,7 +205,7 @@
   }});
 </script>
 <script>
-  var BUILD = '29ab360160';
+  var BUILD = '691f106948';
   function checkUpdate() {
     try {
       fetch(location.pathname + '?_=' + Date.now(), {cache: 'no-store'}).then(function (r) { return r.text(); })
@@ -829,6 +836,23 @@
         + '<div class="hint">เข้างาน ' + hm(today.items[0].t) + ' น. · ล่าสุด ' + hm(today.items[n - 1].t) + ' น.</div>';
     }
     if (today && today.r && today.r.late) s.innerHTML += '<div class="hint"><span class="rt y">สาย ' + mtxt(today.r.late) + '</span></div>';
+    // บอกเหนือปุ่มว่ากดครั้งนี้เป็นเข้าหรือออก + สีปุ่ม เขียว=เข้า แดง=ออก (พนักงานขอ 2026-12-08)
+    // สลับทุกครั้ง (HR 2026-12-08): กดครั้งที่ 1 เข้า → 2 ออก → 3 เข้าที่ใหม่ (เช่น รพ.) → 4 ออก …
+    // กดซ้ำภายใน 5 นาทีนับครั้งเดียว (เหมือนรายงาน) · รายงานยังนับ ครั้งแรก = เข้างาน ครั้งสุดท้ายของวัน = ออกงาน
+    var n = 0, last = -99;
+    (today ? today.items : []).forEach(function (x) {
+      var m = String(x.t).match(/(\d{1,2}):(\d{2})/), v = m ? +m[1] * 60 + +m[2] : last + 99;
+      if (v - last >= 5) n++;
+      last = v;
+    });
+    var out = n % 2 === 1, na = el('nextAct');
+    var sm = function (t) { return '<div style="font-size:14px;font-weight:normal;color:#475569;margin-top:2px">' + t + '</div>'; };
+    na.className = 'nextAct ' + (out ? 'out' : 'in');
+    na.innerHTML = out ? '🔴 กดอีกครั้งเพื่อ บันทึกออก'
+      : n ? '🟢 กดอีกครั้งเพื่อ บันทึกเข้า' + sm('ไปที่ใหม่ ถึงแล้วกด · เลิกงานแล้วไม่ต้องกดอีก')
+      : '🟢 กดเพื่อ บันทึกเข้า';
+    el('btn').classList.toggle('goOut', out);
+    el('btn').classList.toggle('goIn', !out);
   }
   // ---- ผลรายวันตามกฎบริษัท (คิดที่เซิร์ฟเวอร์ แบบเดียวกับรายงานของ HR) ----
   function mtxt(m) { return m >= 60 ? Math.floor(m / 60) + ' ชม. ' + (m % 60 ? (m % 60) + ' นาที' : '') : m + ' นาที'; }
@@ -851,6 +875,7 @@
     var ph = phone();
     if (!PRESET) {  // ลิงก์หลัก: ยังไม่ล็อกเบอร์ ยังไม่แสดงประวัติ
       el('status').innerHTML = '<div class="main">ใส่อีเมลและเบอร์โทรด้านบน แล้วกด SEND เพื่อลงทะเบียน</div>';
+      el('nextAct').innerHTML = '';
       el('hist').style.display = 'none';
       return;
     }
