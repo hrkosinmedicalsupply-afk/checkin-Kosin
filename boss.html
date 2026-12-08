@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>อนุมัติ OT · Kosin</title>
+<link rel="icon" type="image/png" sizes="32x32" href="icon-32.png">
+<style>body{margin:0;font-family:-apple-system,"Segoe UI",Tahoma,sans-serif;background:#0f766e;color:#fff;text-align:center}
+.m{padding:60px 20px;font-size:18px;line-height:1.6}button{margin-top:16px;padding:12px 26px;border:0;border-radius:12px;font-size:17px;font-weight:bold;background:#fff;color:#0f766e}</style>
+</head><body><div class="m" id="m">⏳ กำลังโหลดคำขอ OT…</div>
+<script>
+(function () {
+  var API = 'https://script.google.com/macros/s/AKfycbxCRmL8V6EJfXZPiqunDdb8vQgbwsF7FYOngL0aQNsvI79rfTCqAPI9meKCCKNYcDzf_A/exec';
+  var KEY = new URLSearchParams(location.search).get('k') || '';
+  function call(action, args) {
+    return fetch(API, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'},
+      body: JSON.stringify({action: action, args: args})})
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (!j.ok) throw new Error(j.error || 'ผิดพลาด'); return j.result; });
+  }
+  // หน้าเดิมเรียก google.script.run.bossDecide(...) → ส่งผ่าน fetch แทน
+  var SHIM = '<script>var google={script:{}};Object.defineProperty(google.script,"run",{get:function(){'
+    + 'var ok=function(){},fail=function(){},o={withSuccessHandler:function(f){ok=f;return o;},withFailureHandler:function(f){fail=f;return o;},'
+    + 'bossDecide:function(){parent_call("bossDecide",[].slice.call(arguments)).then(function(r){ok(r);},function(e){fail(e);});}};return o;}});<\/script>';
+  window.parent_call = call;
+  function fail(msg) {
+    document.getElementById('m').innerHTML = '⚠️ ' + msg + '<br><button onclick="location.reload()">ลองใหม่</button>';
+  }
+  if (!KEY) return fail('ลิงก์ไม่ครบ — ขอลิงก์ใหม่จาก HR');
+  call('bossPage', [KEY]).then(function (html) {
+    html = String(html).replace('</head>', SHIM + '</head>');
+    var keep = window.parent_call;
+    document.open(); document.write(html); document.close();
+    window.parent_call = keep; document.title = 'อนุมัติ OT · Kosin';
+  }).catch(function (e) {
+    fail(e && e.message && e.message.indexOf('ลิงก์') === 0 ? e.message : 'เชื่อมต่อไม่ได้ — ตรวจสัญญาณเน็ตแล้วลองใหม่');
+  });
+})();
+</script></body></html>
