@@ -205,7 +205,7 @@
   }});
 </script>
 <script>
-  var BUILD = '691f106948';
+  var BUILD = '6c8019628c';
   function checkUpdate() {
     try {
       fetch(location.pathname + '?_=' + Date.now(), {cache: 'no-store'}).then(function (r) { return r.text(); })
@@ -838,18 +838,13 @@
     if (today && today.r && today.r.late) s.innerHTML += '<div class="hint"><span class="rt y">สาย ' + mtxt(today.r.late) + '</span></div>';
     // บอกเหนือปุ่มว่ากดครั้งนี้เป็นเข้าหรือออก + สีปุ่ม เขียว=เข้า แดง=ออก (พนักงานขอ 2026-12-08)
     // สลับทุกครั้ง (HR 2026-12-08): กดครั้งที่ 1 เข้า → 2 ออก → 3 เข้าที่ใหม่ (เช่น รพ.) → 4 ออก …
-    // กดซ้ำภายใน 5 นาทีนับครั้งเดียว (เหมือนรายงาน) · รายงานยังนับ ครั้งแรก = เข้างาน ครั้งสุดท้ายของวัน = ออกงาน
-    var n = 0, last = -99;
-    (today ? today.items : []).forEach(function (x) {
-      var m = String(x.t).match(/(\d{1,2}):(\d{2})/), v = m ? +m[1] * 60 + +m[2] : last + 99;
-      if (v - last >= 5) n++;
-      last = v;
-    });
+    // เซิร์ฟเวอร์รวมกดซ้ำที่เดิมภายใน 1 นาทีให้แล้ว (คนละที่นับแยก) · รายงานนับ ครั้งแรก = เข้างาน ครั้งสุดท้ายของวัน = ออกงาน
+    var its = today ? today.items : [], n = its.length;
     var out = n % 2 === 1, na = el('nextAct');
     var sm = function (t) { return '<div style="font-size:14px;font-weight:normal;color:#475569;margin-top:2px">' + t + '</div>'; };
     na.className = 'nextAct ' + (out ? 'out' : 'in');
-    na.innerHTML = out ? '🔴 กดอีกครั้งเพื่อ บันทึกออก'
-      : n ? '🟢 กดอีกครั้งเพื่อ บันทึกเข้า' + sm('ไปที่ใหม่ ถึงแล้วกด · เลิกงานแล้วไม่ต้องกดอีก')
+    na.innerHTML = out ? '🔴 กดอีกครั้งเพื่อ บันทึกออก' + sm('ออกจากที่นี่ หรือเลิกงาน กดออก')
+      : n ? '🟢 กดอีกครั้งเพื่อ บันทึกเข้า' + sm('✅ บันทึกออกแล้ว ' + hm(its[n - 1].t) + ' น. · ไปถึงที่ใหม่ค่อยกด')
       : '🟢 กดเพื่อ บันทึกเข้า';
     el('btn').classList.toggle('goOut', out);
     el('btn').classList.toggle('goIn', !out);
@@ -995,7 +990,7 @@
     if (x) {
       var n = x.items.length;
       x.items.forEach(function (it, i) {
-        var lab = i === 0 ? 'บันทึกเข้า' : (i === n - 1 ? 'บันทึกออก' : 'ระหว่างวัน');
+        var lab = i % 2 === 0 ? 'บันทึกเข้า' : 'บันทึกออก';  // สลับเข้า/ออก เหมือนสีปุ่ม (HR 2026-12-08)
         html += '<div class="tl"><i class="d-in"></i><div><b>' + lab + '</b> ' + hm(it.t) + ' น.'
           + (it.dup > 1 ? ' <span class="muted">(กดซ้ำ ' + it.dup + ')</span>' : '')
           + phBtn(it)
