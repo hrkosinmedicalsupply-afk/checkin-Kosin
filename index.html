@@ -79,6 +79,18 @@
   .req{display:inline-block;border-radius:10px;padding:3px 10px;font-size:13px;margin:3px 3px 0 0}
   .req.w{background:#fef3c7;color:#92400e}.req.ok{background:#dcfce7;color:#166534}.req.no{background:#fee2e2;color:#991b1b}
   #fx,#ot{position:fixed;inset:0;z-index:70;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.55)}
+  #tp{position:fixed;inset:0;z-index:90;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.55)}
+  #tp .box{background:#fff;border-radius:16px;padding:14px;width:min(360px,94vw);max-height:92vh;overflow:auto}
+  #tp .big{font-size:34px;font-weight:bold;text-align:center;color:#0f766e;margin:2px 0 8px}
+  #tp .g{display:grid;gap:6px;margin:4px 0 10px}
+  #tp .g button{font-size:17px;padding:9px 0;border:1px solid #99d5c9;border-radius:8px;background:#f0fdfa;color:#134e4a}
+  #tp .g.m{gap:4px}
+  #tp .g.m button{font-size:15px;padding:8px 0}
+  #tp .g button.on{background:#0f766e;color:#fff;border-color:#0f766e;font-weight:bold}
+  #tp .lb{font-size:14px;color:#475569}
+  #tp .ok{display:block;width:100%;font-size:20px;font-weight:bold;padding:13px;border:0;border-radius:12px;background:#0f766e;color:#fff;margin-top:4px}
+  #tp .no{display:block;width:100%;font-size:16px;padding:10px;border:0;background:none;color:#475569;margin-top:4px}
+  .tbtn{font-size:18px;padding:6px 10px;border:1px solid #99d5c9;border-radius:8px;background:#fff;color:#134e4a;min-width:96px}
   #ot .sheet{background:#fff;width:100%;max-width:480px;border-radius:22px 22px 0 0;padding:20px 18px 26px;max-height:92vh;overflow:auto}
   #ot h3{margin:0 0 4px;color:#155e75;font-size:20px}
   #ot label{display:block;font-weight:bold;margin:12px 0 6px;color:#134e4a}
@@ -178,6 +190,14 @@
     <button class="go" id="otGo" onclick="otSend()">ส่งคำขอ OT</button>
     <button class="x" onclick="el('ot').style.display='none'">ยกเลิก</button>
   </div></div>
+  <div id="tp"><div class="box">
+    <div class="lb" id="tpT"></div>
+    <div class="big" id="tpBig">--:--</div>
+    <div class="lb">① แตะชั่วโมง</div><div class="g" id="tpH" style="grid-template-columns:repeat(6,1fr)"></div>
+    <div class="lb">② แตะนาที</div><div class="g m" id="tpM" style="grid-template-columns:repeat(10,1fr)"></div>
+    <button type="button" class="ok" onclick="tpOk()">✓ ตกลง</button>
+    <button type="button" class="no" onclick="el('tp').style.display='none'">ยกเลิก</button>
+  </div></div>
   <div id="pv"><div id="pvMsg">กำลังโหลดรูป...</div><img id="pvImg" alt="" style="display:none">
     <button onclick="el('pv').style.display='none'">ปิด</button></div>
   <div class="foot">Kosin Time Stamp · เวอร์ชัน 2.1 · อัปเดต 3 ธ.ค. 2569</div>
@@ -205,7 +225,7 @@
   }});
 </script>
 <script>
-  var BUILD = 'e366095d11';
+  var BUILD = '6ca3693658';
   function checkUpdate() {
     try {
       fetch(location.pathname + '?_=' + Date.now(), {cache: 'no-store'}).then(function (r) { return r.text(); })
@@ -716,23 +736,71 @@
     var a = +f.slice(0, 2) * 60 + +f.slice(3, 5), b = +u.slice(0, 2) * 60 + +u.slice(3, 5);
     return b > a ? b - a : b + 1440 - a;
   }
+  // ใส่เวลาเริ่มก่อนเข้างาน (เช่น 04:30) แล้วช่องสิ้นสุดยังว่าง → เติมเวลาเข้างานให้ (HR 2026-12-09 คลิปพนักงานใส่ 06:00 แล้วช่องสิ้นสุดค้างว่าง)
+  // แก้เวลาแล้ว "ไม่สร้างช่องใหม่" — เดิมสร้างใหม่ทุกครั้ง พอแตะช่องถัดไป ตัวเลือกเวลาบน iPhone เด้งปิด (HR 2026-12-09)
+  function otSet(i, k, v) {
+    var s = otSegs[i], s0 = myShift()[0];
+    if (!s) return;
+    s[k] = v;
+    if (k === 'from' && otWork && v && v < s0 && (!s.until || s.until === CAL.end)) {
+      s.until = s0;
+      var u = el('otU' + i); if (u) u.textContent = s0;
+    }
+    var b = el((k === 'from' ? 'otF' : 'otU') + i); if (b) b.textContent = v || (k === 'from' ? 'เริ่ม' : 'ถึง');
+    otSum();
+  }
+  // ตัวเลือกเวลาของแอปเอง: แตะชั่วโมง + แตะนาที ในหน้าเดียว แล้วกด ✓ (HR 2026-12-09: ตัวเลือกของมือถือต้องเลือกชั่วโมงแล้วเด้งไปนาที)
+  var tpI = 0, tpK = 'from', tpHv = '', tpMv = '';
+  function tpOpen(i, k) {
+    tpI = i; tpK = k;
+    var cur = (otSegs[i] || {})[k] || '';
+    tpHv = cur ? cur.slice(0, 2) : ''; tpMv = cur ? cur.slice(3, 5) : '';
+    el('tpT').textContent = 'ช่วง ' + (i + 1) + ' · ' + (k === 'from' ? 'เวลาเริ่ม' : 'เวลาสิ้นสุด');
+    var p2 = function (n) { return ('0' + n).slice(-2); };
+    var hs = [], ms = [];
+    for (var h = 0; h < 24; h++) hs.push(p2(h));
+    for (var m = 0; m < 60; m++) ms.push(p2(m));  // ทุกนาที (HR 2026-12-09)
+    el('tpH').innerHTML = hs.map(function (x) { return '<button type="button" data-v="' + x + '" onclick="tpPick(\'h\',this)">' + x + '</button>'; }).join('');
+    el('tpM').innerHTML = ms.map(function (x) { return '<button type="button" data-v="' + x + '" onclick="tpPick(\'m\',this)">' + x + '</button>'; }).join('');
+    tpShow();
+    el('tp').style.display = 'flex';
+  }
+  function tpPick(w, b) { if (w === 'h') tpHv = b.getAttribute('data-v'); else tpMv = b.getAttribute('data-v'); tpShow(); }
+  function tpShow() {
+    el('tpBig').textContent = (tpHv || '--') + ':' + (tpMv || '--');
+    [['tpH', tpHv], ['tpM', tpMv]].forEach(function (g) {
+      Array.prototype.forEach.call(el(g[0]).children, function (b) { b.className = b.getAttribute('data-v') === g[1] ? 'on' : ''; });
+    });
+  }
+  function tpOk() {
+    if (!tpHv) { el('tpBig').textContent = 'แตะชั่วโมงก่อน'; return; }
+    otSet(tpI, tpK, tpHv + ':' + (tpMv || '00'));
+    el('tp').style.display = 'none';
+  }
+  function otSum() {
+    var tot = 0;
+    otSegs.forEach(function (s, i) {
+      var m = segMins(s.from, s.until), sp = el('otM' + i); tot += m;
+      if (sp) sp.textContent = m ? mtxt(m) + (s.until < s.from ? ' · ถึงเช้าวันถัดไป' : '') : '';
+    });
+    var t = el('otTot'); if (t) t.innerHTML = tot ? '<b>รวม OT ' + mtxt(tot) + '</b>' : '';
+  }
   function otRender() {
     var inp = 'style="font-size:18px;padding:6px;border:1px solid #99d5c9;border-radius:8px;width:132px"';  // มือถือตั้ง 12 ชม. มี AM/PM
-    var tot = 0;
     var h = otSegs.map(function (s, i) {
-      var m = segMins(s.from, s.until); tot += m;
       return '<div style="display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap">'
         + '<span style="min-width:52px">ช่วง ' + (i + 1) + '</span>'
-        + '<input type="time" value="' + esc(s.from || '') + '" onchange="otSegs[' + i + '].from=this.value;otRender()" ' + inp + '> – '
-        + '<input type="time" value="' + esc(s.until || '') + '" onchange="otSegs[' + i + '].until=this.value;otRender()" ' + inp + '>'
+        + '<button type="button" class="tbtn" id="otF' + i + '" onclick="tpOpen(' + i + ',\'from\')">' + (s.from || 'เริ่ม') + '</button> – '
+        + '<button type="button" class="tbtn" id="otU' + i + '" onclick="tpOpen(' + i + ',\'until\')">' + (s.until || 'ถึง') + '</button>'
         + (otSegs.length > 1 ? ' <a href="#" onclick="otSegs.splice(' + i + ',1);otRender();return false" style="color:#b91c1c">✕</a>' : '')
-        + (m ? '<span class="muted" style="width:100%;margin-left:58px">' + mtxt(m) + (s.until < s.from ? ' · ถึงเช้าวันถัดไป' : '') + '</span>' : '')
+        + '<span class="muted" id="otM' + i + '" style="width:100%;margin-left:58px"></span>'
         + '</div>';
     }).join('');
     if (otSegs.length < 3) h += '<a href="#" onclick="otSegs.push({from:\'\',until:\'\'});otRender();return false" '
       + 'style="display:inline-block;margin-top:10px;color:#0f766e;font-weight:bold">+ เพิ่มช่วง OT</a>';
-    if (tot) h += '<div style="margin-top:10px"><b>รวม OT ' + mtxt(tot) + '</b></div>';
+    h += '<div id="otTot" style="margin-top:10px"></div>';
     el('otSegs').innerHTML = h;
+    otSum();
   }
   function otOpen(iso) {
     var p = iso.split('-'), c = otCalc(iso);
@@ -750,6 +818,8 @@
   }
   function otSend() {
     var why = el('otWhy').value.trim();
+    // ข้อความเตือนเลื่อนให้เห็น
+    setTimeout(function () { try { el('otMsg').scrollIntoView({block: 'center'}); } catch (e) {} }, 0);
     var segs = otSegs.filter(function (s) { return s.from || s.until; });
     for (var i = 0; i < segs.length; i++) {
       if (!segs[i].from || !segs[i].until) { el('otMsg').textContent = '⚠️ ใส่เวลาเริ่มและสิ้นสุดให้ครบทุกช่วง'; return; }
