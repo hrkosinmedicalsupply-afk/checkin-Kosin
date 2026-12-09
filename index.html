@@ -205,7 +205,7 @@
   }});
 </script>
 <script>
-  var BUILD = '1f468feb44';
+  var BUILD = '3d633eee98';
   function checkUpdate() {
     try {
       fetch(location.pathname + '?_=' + Date.now(), {cache: 'no-store'}).then(function (r) { return r.text(); })
@@ -1054,7 +1054,7 @@
       html += '<button class="fixbtn" onclick="fxOpen(\'' + selDay + '\')">✏️ ลืมกด? ขอแก้ไขเวลา</button>';
     }
     var noOt = x && x.r && x.r.noOt;
-    if (!noOt && x && x.items.length && selDay <= t && selDay >= daysAgo(7)) {  // ขอ OT หลังทำเสร็จ (ย้อนหลังไม่เกิน 7 วัน)
+    if (!noOt && x && x.items.length && selDay <= t && selDay >= daysAgo(x.otBack || 7)) {  // ขอ OT หลังทำเสร็จ (ย้อนหลังไม่เกิน 7 วัน · HR อนุโลมได้ 31)
       html += '<button class="fixbtn" style="background:#ecfeff;color:#155e75;border-color:#0891b2" onclick="otOpen(\'' + selDay + '\')">🕒 ขออนุมัติ OT</button>';
     }
     el('dayd').innerHTML = '<div class="day">' + html + '</div>';
