@@ -205,7 +205,7 @@
   }});
 </script>
 <script>
-  var BUILD = '6c8019628c';
+  var BUILD = 'e366095d11';
   function checkUpdate() {
     try {
       fetch(location.pathname + '?_=' + Date.now(), {cache: 'no-store'}).then(function (r) { return r.text(); })
@@ -743,7 +743,7 @@
     otSegs = c.err ? [{from: otWork ? CAL.end : '', until: ''}] : [{from: c.from, until: c.until}];
     el('otCalc').innerHTML = (c.err ? '<div class="muted">ยังไม่มีเวลาที่กดเกินเวลาเลิกงาน — ใส่เวลา OT เอง</div>'
         : '<div class="muted">ระบบเติมจากเวลาที่กด SEND ให้แล้ว · <b>แก้ได้</b> ถ้าไม่ตรงกับที่ทำจริง</div>')
-      + '<div class="muted" style="margin-top:4px">' + (otWork ? 'วันทำงาน: OT เริ่มได้ตั้งแต่ 17:00' : 'วันหยุด') + ' · ทำหลายรอบกด "+ เพิ่มช่วง OT" · เลยเที่ยงคืนได้</div>'
+      + '<div class="muted" style="margin-top:4px">' + (otWork ? 'วันทำงาน: มาก่อนเวลา (ก่อน ' + myShift()[0] + ') หรือตั้งแต่ 17:00' : 'วันหยุด') + ' · ทำหลายรอบกด "+ เพิ่มช่วง OT" · เลยเที่ยงคืนได้</div>'
       + '<div id="otSegs"></div>';
     otRender();
     el('otMsg').textContent = ''; el('otGo').disabled = false; el('ot').style.display = 'flex';
@@ -753,7 +753,10 @@
     var segs = otSegs.filter(function (s) { return s.from || s.until; });
     for (var i = 0; i < segs.length; i++) {
       if (!segs[i].from || !segs[i].until) { el('otMsg').textContent = '⚠️ ใส่เวลาเริ่มและสิ้นสุดให้ครบทุกช่วง'; return; }
-      if (otWork && segs[i].from < '17:00') { el('otMsg').textContent = '⚠️ วันทำงาน OT เริ่มได้ตั้งแต่ 17:00'; return; }
+      var s0 = myShift()[0];
+      if (otWork && segs[i].from < '17:00' && !(segs[i].from < segs[i].until && segs[i].until <= s0)) {
+        el('otMsg').textContent = '⚠️ วันทำงาน OT ได้ช่วงมาก่อนเวลา (จบไม่เกิน ' + s0 + ') หรือตั้งแต่ 17:00'; return;
+      }
     }
     if (!segs.length) { el('otMsg').textContent = '⚠️ ใส่เวลา OT อย่างน้อย 1 ช่วง'; return; }
     if (why.length < 3) { el('otMsg').textContent = '⚠️ ใส่งานที่ทำ / เหตุผล'; return; }
