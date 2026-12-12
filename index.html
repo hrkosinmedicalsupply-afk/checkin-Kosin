@@ -171,6 +171,7 @@
   </div></div>
   <div id="ot"><div class="sheet">
     <h3>🕒 ขออนุมัติ OT</h3><div class="muted" id="otDay"></div>
+    <div id="otIO" style="margin-top:12px;background:#fff;border:1px solid #cbd5e1;border-radius:12px;padding:10px 12px;font-size:16px;line-height:1.5;color:#134e4a"></div>
     <div style="margin-top:12px;background:#ecfeff;border-radius:12px;padding:12px;color:#155e75;font-size:15px;line-height:1.5">ขอ OT <b>หลังทำเสร็จ</b> · ใส่เวลาตามที่ทำจริง · เจ้านายอนุมัติก่อน แล้ว HR อนุมัติ</div>
     <div id="otCalc" style="margin-top:12px;background:#f0fdfa;border:2px solid #99d5c9;border-radius:12px;padding:12px;font-size:17px;line-height:1.5;color:#134e4a"></div>
     <label>งานที่ทำ / เหตุผล</label><textarea id="otWhy" maxlength="300" placeholder="เช่น เคลียร์ของเข้าสต็อก ส่งของ รพ.ศิริราช"></textarea>
@@ -189,7 +190,7 @@
     var ok = function () {}, fail = function () {}, o = {
       withSuccessHandler: function (f) { ok = f; return o; },
       withFailureHandler: function (f) { fail = f; return o; }};
-    ['checkin', 'history', 'myPhoto', 'verifyStaff', 'whoAmI', 'requestFix', 'requestOT', 'namePlace', 'choosePlace', 'cancelOT'].forEach(function (n) {
+    ['checkin', 'history', 'myPhoto', 'verifyStaff', 'whoAmI', 'requestFix', 'requestOT', 'namePlace', 'choosePlace', 'cancelOT', 'otNotify'].forEach(function (n) {
       o[n] = function () {
         // รอเกิน 45 วิ ถือว่าเน็ตค้าง → ยกเลิกแล้วให้หน้าแอปส่งใหม่ (รหัสคำขอเดิม ไม่บันทึกซ้ำ)
         var ac = window.AbortController ? new AbortController() : null;
@@ -205,7 +206,7 @@
   }});
 </script>
 <script>
-  var BUILD = '54a89d4983';
+  var BUILD = '1ebba700ba';
   function checkUpdate() {
     try {
       fetch(location.pathname + '?_=' + Date.now(), {cache: 'no-store'}).then(function (r) { return r.text(); })
@@ -710,7 +711,7 @@
   }
   // HR 2026-11-12: แก้เวลา OT เองได้ (ระบบเติมจากเวลาที่กดให้ก่อน) · ได้สูงสุด 3 ช่วง/วัน · ข้ามเที่ยงคืนได้
   // วันทำงานเริ่มได้ตั้งแต่ 17:00 · เจ้านาย/HR ตรวจเวลาตอนอนุมัติ
-  var otSegs = [], otWork = true;
+  var otSegs = [], otWork = true, otRun = 0;
   function segMins(f, u) {
     if (!f || !u) return 0;
     var a = +f.slice(0, 2) * 60 + +f.slice(3, 5), b = +u.slice(0, 2) * 60 + +u.slice(3, 5);
@@ -772,9 +773,25 @@
     el('otSegs').innerHTML = h;
     otSum();
   }
+  // เวลาเข้า–ออกงานของวันนั้น ขึ้นบนสุดของหน้าขอ OT (HR 2026-12-12) · ครั้งแรก = เข้างาน ครั้งสุดท้าย = ออกงาน เหมือนรายงาน
+  function otInOut(iso) {
+    var x = null;
+    lastDays.forEach(function (d) { if (d.date === iso) x = d; });
+    var it = x ? x.items : [], n = it.length;
+    if (!n) return '<span class="muted">วันนี้ยังไม่มีเวลาเข้า–ออกงาน</span>';
+    var row = function (lab, i) {
+      return '<div>' + lab + ' <b>' + hm(i.t) + ' น.</b><br><span class="muted">' + (i.fix ? '✏️ ' + esc(i.place) : i.gps ? '📍 ' + esc(i.place || 'มีพิกัด') : '⚠️ ไม่มีพิกัด') + '</span></div>';
+    };
+    return row('🟢 เข้างาน', it[0])
+      + '<div style="border-top:1px solid #e2e8f0;margin:8px 0"></div>'
+      + (n > 1 ? row('🔴 ออกงาน', it[n - 1]) : '<div>🔴 ออกงาน <b>ยังไม่ได้กด</b></div>')
+      + (n > 2 ? '<div class="muted" style="margin-top:6px">กดทั้งหมด ' + n + ' ครั้ง · แสดงครั้งแรกกับครั้งสุดท้าย</div>' : '');
+  }
   function otOpen(iso) {
+    el('otIO').innerHTML = otInOut(iso);
     var p = iso.split('-'), c = otCalc(iso);
     el('otDay').textContent = 'วันที่ ' + (+p[2]) + ' ' + MONF[+p[1] - 1] + ' ' + (+p[0] + 543);
+    otRun++;
     el('ot').dataset.d = iso; el('otWhy').value = '';
     otWork = dayType(iso) === 'work';
     otOkTime = true;
@@ -801,14 +818,32 @@
     if (!segs.length) { el('otMsg').textContent = '⚠️ ใส่เวลา OT อย่างน้อย 1 ช่วง'; return; }
     if (why.length < 3) { el('otMsg').textContent = '⚠️ ใส่งานที่ทำ / เหตุผล'; return; }
     el('otGo').disabled = true; el('otMsg').textContent = '⏳ กำลังส่ง...';
-    google.script.run.withSuccessHandler(function () {
-      el('ot').style.display = 'none';
-      msg('ok', '✅ ส่งคำขอ OT แล้ว — รอเจ้านายอนุมัติ แล้ว HR อนุมัติ');
-      LS.del('histm_' + phone() + '_' + selMonth); loadHistory();
-    }).withFailureHandler(function (e) {
-      el('otGo').disabled = false;
-      el('otMsg').textContent = '❌ ' + (e && e.message ? e.message : 'ส่งไม่สำเร็จ ลองใหม่');
-    }).requestOT(phone(), {date: el('ot').dataset.d, reason: why, dev: device(), segs: segs});
+    // เน็ตสะดุด/ตอบช้า → เช็กและส่งซ้ำให้เอง (เวลาเดิม = เซิร์ฟเวอร์ไม่บันทึกซ้ำ) — HR 2026-12-12
+    // run = หน้าต่างที่กดส่งครั้งนี้ ถ้าปิดแล้วเปิดวันอื่นระหว่างรอ จะไม่ไปแก้ข้อความของวันนั้น
+    var ph = phone(), run = ++otRun, tries = 0, WAIT = [3, 8];
+    var req = {date: el('ot').dataset.d, reason: why, dev: device(), segs: segs.map(function (s) { return {from: s.from, until: s.until}; })};
+    function go() {
+      tries++;
+      google.script.run.withSuccessHandler(function (r) {
+        if (run === otRun) el('ot').style.display = 'none';
+        msg('ok', r && r.dup ? '✅ ระบบได้รับคำขอ OT นี้แล้ว ไม่ต้องส่งซ้ำ — ดูสถานะได้ในประวัติวันนั้น'
+          : '✅ ส่งคำขอ OT แล้ว — รอเจ้านายอนุมัติ แล้ว HR อนุมัติ');
+        LS.del('histm_' + ph + '_' + selMonth); loadHistory();
+        google.script.run.otNotify(ph);  // เติมเวลากดจริง + อีเมลเจ้านาย ทำเบื้องหลัง พนักงานไม่ต้องรอ
+      }).withFailureHandler(function (e) {
+        var m = String(e && e.message ? e.message : 'ส่งไม่สำเร็จ ลองใหม่');
+        var temp = /เชื่อมต่อไม่ได้|ระบบมีคนกด|หมดเวลา|timed? ?out|Service|บริการ|Lock|ล็อก|ลองใหม่ภายหลัง|try again|NetworkError|Failed to fetch|\b(?:500|502|503|429)\b/i.test(m);
+        if (temp && tries <= WAIT.length) {
+          if (run === otRun) el('otMsg').textContent = '⏳ เน็ตช้า กำลังเช็กและส่งให้ใหม่อัตโนมัติ (รอบ ' + (tries + 1) + '/' + (WAIT.length + 1) + ') — ไม่ต้องกดซ้ำ';
+          setTimeout(go, WAIT[tries - 1] * 1000);
+          return;
+        }
+        var t = '❌ ' + m + (temp ? ' · กดส่งอีกครั้งได้ ไม่บันทึกซ้ำ' : '');
+        if (run === otRun) { el('otGo').disabled = false; el('otMsg').textContent = t; }
+        else msg('err', esc('ส่งคำขอ OT วันที่ ' + req.date.split('-').reverse().join('/') + ' ไม่สำเร็จ: ' + m));
+      }).requestOT(ph, req);
+    }
+    go();
   }
   // iso = วันที่ (หน้ารายละเอียดวัน) → มีปุ่มยกเลิกถ้าเจ้านายยังไม่พิจารณา
   function otTags(list, iso) {
