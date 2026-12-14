@@ -127,6 +127,12 @@
   #pv button{background:#fff;color:#0f766e;border:0;border-radius:12px;padding:10px 26px;font-size:17px;font-weight:bold}
   .foot{text-align:center;color:rgba(255,255,255,.6);font-size:12px;margin-top:18px}
   .pin{display:none;margin:-6px 0 16px;background:#fff7ed;border:2px dashed #f59e0b;border-radius:14px;padding:12px;text-align:center;font-size:15px;line-height:1.5}
+  .orem{margin:0 0 14px;background:#fef3c7;border:2px solid #f59e0b;border-radius:14px;padding:10px 12px;color:#78350f;font-size:15px;line-height:1.45}
+  .orem .r{background:#fff;border-radius:10px;padding:8px 10px;margin-top:8px}
+  .orem .b{display:flex;gap:8px;margin-top:6px}
+  .orem button{flex:1;border-radius:10px;padding:9px 4px;font-size:15px;font-weight:bold;border:1px solid #f59e0b;background:#fff;color:#78350f}
+  .orem button.h{display:block;width:100%;border:0;background:none;padding:4px 0;font-size:16px;font-family:inherit}
+  .orem button.y{background:#0f766e;border-color:#0f766e;color:#fff}
   .pin a{display:inline-block;margin-top:8px;background:#f59e0b;color:#fff;font-weight:bold;text-decoration:none;padding:10px 18px;border-radius:10px;font-size:17px}
 </style></head><body><div class="wrap">
   <div class="card">
@@ -137,6 +143,7 @@
     <div id="nameBox"><input id="em" type="email" inputmode="email" maxlength="80" autocomplete="email" placeholder="อีเมล (ที่แจ้ง HR ไว้)"></div>
     <div id="phoneBox"><input id="phone" type="tel" inputmode="numeric" maxlength="10" placeholder="ใส่เบอร์โทร 10 หลัก"></div>
     <div class="pin" id="pin"></div>
+    <div id="otRem"></div>
     <div class="status" id="status"><div class="main">กำลังโหลด...</div></div>
     <div class="nextAct" id="nextAct"></div>
     <button id="btn" onclick="go()">SEND</button>
@@ -206,7 +213,7 @@
   }});
 </script>
 <script>
-  var BUILD = '1ebba700ba';
+  var BUILD = '09afb1f2ad';
   function checkUpdate() {
     try {
       fetch(location.pathname + '?_=' + Date.now(), {cache: 'no-store'}).then(function (r) { return r.text(); })
@@ -709,6 +716,62 @@
     var m = (+until.slice(0, 2) * 60 + +until.slice(3, 5)) - (+from.slice(0, 2) * 60 + +from.slice(3, 5));
     return {from: from, until: until, mins: m, off: last.off};
   }
+  // ---- แถบเหลืองเตือน "ยังไม่ได้ขอ OT" ตอนเปิดแอป (HR 2026-12-14 เลือกแบบ ข) ----
+  // วันก่อนหน้านี้ที่ยังขอย้อนหลังได้ + อยู่เกินเวลา ≥ 30 นาที (ออฟฟิศนับ 18:00 · วันนั้นออกข้างนอกนับ 17:00 · วันหยุดนับทั้งช่วง)
+  // ไม่เตือน: ตำแหน่งไม่มี OT · ขอแล้ว (รวมที่ไม่อนุมัติ ยกเว้นพนักงานยกเลิกเอง) · กด "ไม่ได้ทำ OT" แล้ว (จำในเครื่อง)
+  var OT_REM = 30, remMonths = {}, remAll = false, remAt = 0, remPrev = false;
+  function otMissed(days, today, since, no) {
+    return (days || []).filter(function (x) {
+      if (x.date >= today || x.date < since || no.indexOf(x.date) >= 0 || (x.r && x.r.noOt)) return false;
+      if ((x.ot || []).some(function (q) { return !(q.status === 'ไม่อนุมัติ' && String(q.note || '').indexOf('พนักงานยกเลิกเอง') === 0); })) return false;
+      var it = (x.items || []).filter(function (i) { return !i.fix; });
+      if (it.length < 2) return false;
+      var work = dayType(x.date) === 'work', out = it.some(function (i) { return i.off; });
+      var a = work ? (out ? CAL.end : CAL.ot) : it[0].t, b = it[it.length - 1].t;
+      return (+b.slice(0, 2) * 60 + +b.slice(3, 5)) - (+a.slice(0, 2) * 60 + +a.slice(3, 5)) >= OT_REM;
+    });
+  }
+  function remNo() { try { return JSON.parse(LS.get('otno_' + phone()) || '[]'); } catch (e) { return []; } }
+  function otRemind() {
+    var box = el('otRem'), all = [], back = 7;
+    if (!PRESET) { box.innerHTML = ''; return; }
+    Object.keys(remMonths).forEach(function (m) { all = all.concat(remMonths[m]); });
+    all.forEach(function (x) { if (x.otBack) back = Math.max(back, x.otBack); });
+    var since = daysAgo(back), pm = since.slice(0, 7);
+    if (pm < curMonth && remMonths[curMonth] && !remPrev) {  // ต้นเดือน: ดูปลายเดือนก่อนด้วย (โหลดครั้งเดียวต่อการเปิดแอป)
+      remPrev = true;
+      google.script.run.withSuccessHandler(function (d) { remMonths[pm] = d || []; otRemind(); })
+        .withFailureHandler(function () {}).history(phone(), pm, device());
+    }
+    var list = otMissed(all, todayIso(), since, remNo()).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+    if (!list.length) { box.innerHTML = ''; return; }
+    if (!box.innerHTML) remAt = Date.now();  // เพิ่งโผล่ ปุ่มอื่นเลื่อนลง → กันนิ้วที่กำลังกด SEND โดนปุ่มในแถบ
+    // ปกติหุบเป็นแถบเดียว ปุ่ม SEND จะได้ไม่ตกขอบจอ · แตะแล้วค่อยกางรายวัน
+    box.innerHTML = '<div class="orem"><button class="h" data-remall="1">🔔 ยังไม่ได้ขอ OT ' + list.length + ' วัน · ' + (remAll ? 'ซ่อน ▴' : 'แตะดู ▾') + '</button>'
+      + (!remAll ? '' : '<div style="font-size:13px">ถ้าทำ OT อย่าลืมขอ ไม่ขอจะไม่นับให้</div>' + list.map(function (x) {
+        var p = x.date.split('-'), it = x.items.filter(function (i) { return !i.fix; }), w = dayType(x.date) === 'work';
+        return '<div class="r">' + (+p[2]) + ' ' + MON[+p[1] - 1] + (w ? '' : ' (วันหยุด)') + ' · ' + (w ? '' : 'เข้า ' + hm(it[0].t) + ' · ') + 'ออก <b>' + hm(it[it.length - 1].t) + ' น.</b>'
+          + '<div class="b"><button class="y" data-rem="' + x.date + '">🕒 ขอ OT</button><button data-remno="' + x.date + '">ไม่ได้ทำ OT</button></div></div>';
+      }).join('')) + '</div>';
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest ? e.target.closest('#otRem button') : null;
+    if (!b || Date.now() - remAt < 800) return;
+    var d = b.getAttribute('data-rem'), no = b.getAttribute('data-remno');
+    if (b.getAttribute('data-remall')) { remAll = !remAll; otRemind(); return; }
+    if (d) {  // เปิดหน้าขอ OT ของวันนั้น (ปฏิทินไปวันเดียวกันด้วย)
+      selMonth = d.slice(0, 7); selDay = d;
+      renderHist(remMonths[selMonth] || [], false);
+      otOpen(d);
+      return;
+    }
+    if (no) {
+      var l = remNo().filter(function (x) { return x >= daysAgo(70) && x !== no; });
+      LS.set('otno_' + phone(), JSON.stringify(l.concat(no)));
+      otRemind();
+      msg('ok', 'ไม่เตือนวันนั้นแล้ว · ถ้ากดผิด ขอ OT ได้จากปฏิทินด้านล่าง');
+    }
+  });
   // HR 2026-11-12: แก้เวลา OT เองได้ (ระบบเติมจากเวลาที่กดให้ก่อน) · ได้สูงสุด 3 ช่วง/วัน · ข้ามเที่ยงคืนได้
   // วันทำงานเริ่มได้ตั้งแต่ 17:00 · เจ้านาย/HR ตรวจเวลาตอนอนุมัติ
   var otSegs = [], otWork = true, otRun = 0;
@@ -961,6 +1024,7 @@
     else el('hist').innerHTML = monthBar() + '<div class="muted">⏳ กำลังโหลดประวัติ...</div>';
     google.script.run.withSuccessHandler(function (days) {
       LS.set(key, JSON.stringify(days));
+      if (month === curMonth || remMonths[month]) { remMonths[month] = days; try { otRemind(); } catch (e) { /* แถบเตือนพัง ต้องไม่กระทบการกด SEND */ } }
       if (month === selMonth) renderHist(days, false);  // ระหว่างรอ ผู้ใช้อาจกดไปเดือนอื่นแล้ว
     }).withFailureHandler(function (e) {
       if (!saved && month === selMonth) el('hist').innerHTML = monthBar()
