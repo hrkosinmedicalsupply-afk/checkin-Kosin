@@ -213,7 +213,7 @@
   }});
 </script>
 <script>
-  var BUILD = '09afb1f2ad';
+  var BUILD = 'f13faac308';
   function checkUpdate() {
     try {
       fetch(location.pathname + '?_=' + Date.now(), {cache: 'no-store'}).then(function (r) { return r.text(); })
@@ -327,6 +327,17 @@
       if (myEmail() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(myEmail())) { msg('err', 'อีเมลไม่ถูกต้อง ตรวจอีกครั้ง'); el('em').focus(); return; }
       verifyStaff(ph);
       return;
+    }
+    // HR 2026-12-15: พนักงานกดซ้ำเพราะนึกว่าไม่ติด → เพิ่งบันทึกไปไม่ถึง 3 นาที ถามก่อน
+    var last = lastPressMs(ph);
+    if (last && Date.now() - last < 180000) {
+      var ago = Math.max(0, Math.round((Date.now() - last) / 60000)), lt = new Date(last);
+      var hhmm = ('0' + lt.getHours()).slice(-2) + ':' + ('0' + lt.getMinutes()).slice(-2);
+      if (!confirm('✅ บันทึกไปแล้วเมื่อ ' + hhmm + ' น.' + (ago ? ' (' + ago + ' นาทีที่แล้ว)' : ' (เมื่อสักครู่)')
+        + '\n\nไม่ต้องกดซ้ำ ระบบบันทึกแล้ว\nต้องการบันทึกอีกครั้งจริงไหม?')) {
+        msg('ok', '<b>✅ บันทึกแล้วเมื่อ ' + hhmm + ' น.</b><br>ไม่ต้องกดซ้ำ ดูได้ในประวัติด้านล่าง');
+        return;
+      }
     }
     btnState('busy');
     pending = null; shot = null; camCancelled = false; gpsErr = '';
@@ -550,6 +561,34 @@
       el('npMsg').textContent = '⚠️ ' + (e && e.message ? e.message : 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง');
     }).namePlace(phone(), {name: n, dev: device()});
   }
+  // เวลากดล่าสุดของวันนี้ (ms): จากที่เครื่องจำไว้ตอนบันทึกสำเร็จ หรือประวัติวันนี้จากระบบ (กรณีปิดแอประหว่างรอ)
+  function lastPressMs(ph) {
+    var best = Number(LS.get('lastok_' + ph) || 0), t = todayIso();
+    try {
+      (lastDays || []).forEach(function (x) {
+        if (x.date !== t) return;
+        x.items.forEach(function (it) {
+          var p = String(it.t || '').split(':'), n = new Date();
+          if (p.length < 2 || it.fix) return;
+          var ms = new Date(n.getFullYear(), n.getMonth(), n.getDate(), +p[0], +p[1], +(p[2] || 0)).getTime();
+          if (ms > best && ms <= Date.now() + 60000) best = ms;
+        });
+      });
+    } catch (e) { /* ไม่มีประวัติ ไม่เป็นไร */ }
+    return best;
+  }
+  var sendTick = null;
+  function sendTimer(on) {
+    clearInterval(sendTick); sendTick = null;
+    if (!on) return;
+    var t0 = Date.now();
+    var draw = function () {
+      var s = Math.round((Date.now() - t0) / 1000);
+      msg('warn', '<b>⏳ กำลังบันทึก… ' + s + ' วินาที</b><br>ปกติใช้ 5–10 วินาที · <b>อย่าปิดหน้านี้ และไม่ต้องกดซ้ำ</b>'
+        + (s >= 15 ? '<br>เน็ตช้า ระบบยังส่งให้อยู่ รอได้เลย' : ''));
+    };
+    draw(); sendTick = setInterval(draw, 1000);
+  }
   function send(c, gpsDiag, photo) {
     var d = device();
     d.phone = phone();
@@ -564,12 +603,14 @@
     if (gpsDiag) { d.diag.n = gpsDiag.n; d.diag.uniq = gpsDiag.uniq; d.diag.spread = gpsDiag.spread; d.diag.age = gpsDiag.age; }
     // รหัสคำขอ: ส่งซ้ำกี่รอบก็บันทึกครั้งเดียว (เซิร์ฟเวอร์จำผลไว้)
     d.rid = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
-    msg('warn', '⏳ กำลังบันทึก...');
     btnState('busy');  // รวมกรณีกด "ส่งแบบไม่มีพิกัด"
     var tries = 0, WAIT = [3, 6, 10, 15];  // เน็ตหลุด/คนกดพร้อมกันเยอะ → ลองส่งใหม่เองสูงสุด 4 รอบ
     function go() {
       tries++;
+      sendTimer(true);
       google.script.run.withSuccessHandler(function (r) {
+        sendTimer(false);
+        LS.set('lastok_' + d.phone, String(Date.now()));
         el('nogps').style.display = 'none';
         if (r.name) { saveName(d.phone, r.name); showWho(); }  // ชื่อทางการจาก HR (ถ้ามี) แทนที่ชื่อที่พิมพ์เอง
         LS.del('email_' + d.phone); LS.del('rt_' + d.phone);
@@ -591,6 +632,7 @@
         btnState('done');
         loadHistory();
       }).withFailureHandler(function (e) {
+        sendTimer(false);
         var m = String(e && e.message ? e.message : e);
         var temp = /เชื่อมต่อไม่ได้|ระบบมีคนกด|หมดเวลา|timed? ?out|Service|บริการ|Lock|ล็อก|ลองใหม่ภายหลัง|try again|NetworkError|Failed to fetch|\b(?:500|502|503|429)\b/i.test(m);
         if (temp && tries <= WAIT.length) {
