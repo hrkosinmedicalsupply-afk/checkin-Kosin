@@ -119,6 +119,13 @@
   .camrow{display:flex;align-items:center;gap:26px}
   #flip{width:58px;height:58px;border-radius:50%;border:3px solid #fff;background:rgba(255,255,255,.15);color:#fff;font-size:24px}
   #flipLab{color:#fff;font-size:13px;margin-top:-6px}
+  #shotPv{display:none;width:78vw;max-width:360px;border-radius:18px;border:3px solid #fff}
+  #litBtn{display:none;background:#fff;color:#111;border:0;border-radius:20px;padding:8px 18px;font-size:16px}
+  #litBtn.on{background:#fde68a;font-weight:bold}
+  #pvBtns{display:none;gap:10px;width:86vw;max-width:400px}
+  #pvBtns button{flex:1;border-radius:14px;padding:14px 6px;font-size:17px;font-weight:bold}
+  #pvBtns .re{background:transparent;color:#fff;border:2px solid #fff}
+  #pvBtns .use{flex:1.5;background:#14a993;color:#fff;border:0}
   .shotprev{display:block;width:120px;border-radius:12px;margin:8px auto 0;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.2)}
   .phbtn{border:0;background:#ccfbf1;color:#0f766e;border-radius:10px;padding:3px 10px;font-size:13px;margin-left:6px}
   #pv{position:fixed;inset:0;z-index:60;display:none;flex-direction:column;align-items:center;justify-content:center;
@@ -156,6 +163,9 @@
     <div class="camrow"><button id="snap" onclick="snapPhoto()" disabled>📸</button>
       <button id="flip" onclick="flipCam()" title="สลับกล้องหน้า/หลัง">🔄</button></div>
     <div id="flipLab">กล้องหน้า · กด 🔄 เพื่อสลับเป็นกล้องหลัง</div>
+    <img id="shotPv" alt="รูปที่ถ่าย">
+    <button id="litBtn" onclick="toggleLit()">☀️ เพิ่มแสง (ที่มืด)</button>
+    <div id="pvBtns"><button class="re" onclick="retake()">🔄 ถ่ายใหม่</button><button class="use" onclick="useShot()">✅ ใช้รูปนี้ บันทึกเวลา</button></div>
     <input id="camFile" type="file" accept="image/*" capture="user" style="display:none" onchange="filePhoto(this)">
     <button id="camAlt" onclick="el('camFile').click()" style="display:none;padding:14px 22px;border:0;border-radius:14px;background:#14b8a6;color:#fff;font-size:18px;font-weight:bold">📷 เปิดกล้องของมือถือ</button>
     <div style="color:#cbd5e1;font-size:13px;text-align:center">ต้องถ่ายรูปถึงจะบันทึกเวลาได้ · กด ✕ มุมบนเพื่อยกเลิก</div></div>
@@ -213,7 +223,7 @@
   }});
 </script>
 <script>
-  var BUILD = 'f13faac308';
+  var BUILD = '4cabaa8724';
   function checkUpdate() {
     try {
       fetch(location.pathname + '?_=' + Date.now(), {cache: 'no-store'}).then(function (r) { return r.text(); })
@@ -399,6 +409,7 @@
     el('camMsg').textContent = 'กำลังเปิดกล้อง...'; el('camAlt').style.display = 'none';
     el('snap').disabled = true;
     el('vid').style.display = ''; el('snap').parentNode.style.display = ''; el('flipLab').style.display = '';
+    pvShow(false);
     var front = camFacing === 'user';
     el('vid').style.transform = front ? 'scaleX(-1)' : 'none';  // กล้องหน้าแสดงแบบกระจก ดูง่าย
     el('flipLab').textContent = front ? 'กล้องหน้า · กด 🔄 เพื่อสลับเป็นกล้องหลัง' : 'กล้องหลัง · กด 🔄 เพื่อสลับเป็นกล้องหน้า';
@@ -433,19 +444,59 @@
     el('camFile').setAttribute('capture', camFacing === 'user' ? 'user' : 'environment');
     el('camAlt').style.display = 'block';
   }
-  // ประทับวันเวลา + เบอร์ลงรูป (ทั้งกล้องในหน้าเว็บ และกล้องของมือถือ)
+  // HR 2026-12-18: ถ่ายแล้วให้ดูรูปก่อน (ใช้รูปนี้ / ถ่ายใหม่) + ปุ่มเพิ่มแสงสำหรับที่มืด · ไม่มีฟิลเตอร์อื่น (HR ต้องดูหน้าได้ชัด)
+  // GPS หาต่อไประหว่างดูรูป · ประทับวันเวลา + เบอร์ลงรูป (ทั้งกล้องในหน้าเว็บ และกล้องของมือถือ)
+  var rawCv = null, shotAt = null, lit = false, draft = '';
+  function pvShow(on) {
+    el('shotPv').style.display = on ? 'block' : 'none';
+    el('litBtn').style.display = on ? 'block' : 'none';
+    el('pvBtns').style.display = on ? 'flex' : 'none';
+  }
   function stampShot(src, sw, sh) {
     var w = 480, h = Math.round(w * (sh || 640) / (sw || 480));
+    rawCv = document.createElement('canvas'); rawCv.width = w; rawCv.height = h;
+    rawCv.getContext('2d').drawImage(src, 0, 0, w, h);
+    shotAt = new Date(); lit = false;
+    if (camStream) { camStream.getTracks().forEach(function (t) { t.stop(); }); camStream = null; }
+    el('vid').style.display = 'none'; el('snap').parentNode.style.display = 'none'; el('flipLab').style.display = 'none';
+    el('camAlt').style.display = 'none';
+    el('camMsg').textContent = 'ดูรูปก่อนบันทึก · เห็นหน้าชัดไหม';
+    renderShot();
+    pvShow(true);
+  }
+  function renderShot() {
+    var w = rawCv.width, h = rawCv.height;
     var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
     var g = cv.getContext('2d');
-    g.drawImage(src, 0, 0, w, h);
-    var n = new Date(), txt = n.getDate() + '/' + (n.getMonth() + 1) + '/' + (n.getFullYear() + 543) + ' '
+    g.drawImage(rawCv, 0, 0);
+    if (lit) {  // เพิ่มแสงส่วนมืด (ไม่ใช้ ctx.filter เพราะ iPhone บางรุ่นไม่รองรับ)
+      try {
+        var d = g.getImageData(0, 0, w, h), p = d.data, L = [];
+        for (var i = 0; i < 256; i++) L[i] = Math.min(255, Math.round(255 * Math.pow(i / 255, 0.6) * 1.05));
+        for (var j = 0; j < p.length; j += 4) { p[j] = L[p[j]]; p[j + 1] = L[p[j + 1]]; p[j + 2] = L[p[j + 2]]; }
+        g.putImageData(d, 0, 0);
+      } catch (e) { /* ปรับไม่ได้ ใช้รูปเดิม */ }
+    }
+    var n = shotAt, txt = n.getDate() + '/' + (n.getMonth() + 1) + '/' + (n.getFullYear() + 543) + ' '
       + ('0' + n.getHours()).slice(-2) + ':' + ('0' + n.getMinutes()).slice(-2) + ' · ' + phone()
-      + (camFacing === 'user' ? '' : ' · กล้องหลัง');  // HR รู้ว่ารูปนี้ไม่ใช่เซลฟี่
+      + (camFacing === 'user' ? '' : ' · กล้องหลัง') + (lit ? ' · เพิ่มแสง' : '');  // HR รู้ว่ารูปนี้ไม่ใช่เซลฟี่ / ปรับแสงแล้ว
     g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, h - 44, w, 44);
     g.fillStyle = '#fff'; g.font = 'bold 17px sans-serif';
     g.fillText('Kosin Time Stamp', 10, h - 25); g.font = '15px sans-serif'; g.fillText(txt, 10, h - 7);
-    shot = cv.toDataURL('image/jpeg', 0.6);
+    draft = cv.toDataURL('image/jpeg', 0.6);
+    el('shotPv').src = draft;
+  }
+  function toggleLit() {
+    lit = !lit;
+    el('litBtn').className = lit ? 'on' : '';
+    el('litBtn').textContent = lit ? '☀️ เพิ่มแสงแล้ว (กดอีกครั้งเพื่อยกเลิก)' : '☀️ เพิ่มแสง (ที่มืด)';
+    renderShot();
+  }
+  function retake() { el('litBtn').className = ''; el('litBtn').textContent = '☀️ เพิ่มแสง (ที่มืด)'; openCam(); }
+  function useShot() {
+    if (!draft) return;
+    shot = draft; draft = ''; rawCv = null;
+    el('litBtn').className = ''; el('litBtn').textContent = '☀️ เพิ่มแสง (ที่มืด)';
     closeCam();
     // GPS ล้มเหลวไปก่อนถ่ายรูปเสร็จ → อย่าขึ้น "กำลังหา" ค้าง ให้บอกตรง ๆ ว่ากด "ส่งแบบไม่มีพิกัด" ได้
     if (gpsErr) msg('err', '✅ ถ่ายรูปแล้ว · ⚠️ ' + gpsErr + '<br><b>บันทึกเวลาตอนนี้: กด "ส่งแบบไม่มีพิกัด" ด้านบน</b>');
