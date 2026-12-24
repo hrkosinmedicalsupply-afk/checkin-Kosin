@@ -106,6 +106,16 @@
   .dh{font-size:20px;font-weight:bold;margin-bottom:4px}
   .tl{display:flex;gap:12px;align-items:flex-start;padding:8px 0;font-size:15px}
   .tl>i{width:14px;height:14px;margin-top:3px;flex:none}
+  .iop{background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:10px 12px;margin:8px 0}
+  .ior{display:flex;gap:10px;align-items:center;font-size:15px}
+  .ior>i{width:14px;height:14px;border-radius:50%;flex:none;align-self:flex-start;margin-top:6px}
+  .ior>div{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.45}
+  .ior .tm{font-size:18px;font-weight:bold;white-space:nowrap}
+  .ior .phbtn{flex:none;margin:0;padding:6px 10px}
+  .ioo{position:relative;margin:8px 0 0 6px;padding:8px 0 0 22px}
+  .ioo:before{content:'';position:absolute;left:0;top:-4px;width:15px;height:25px;border-left:2px solid #cbd5e1;border-bottom:2px solid #cbd5e1;border-bottom-left-radius:10px}
+  .lin{color:#0f766e}.lout{color:#b91c1c}
+  .d-out{background:#ef4444}
   .pl{color:#555;font-size:14px}
   #cam{position:fixed;inset:0;z-index:50;display:none;flex-direction:column;align-items:center;justify-content:center;
        gap:14px;background:rgba(0,0,0,.88);padding:16px}
@@ -223,7 +233,7 @@
   }});
 </script>
 <script>
-  var BUILD = '938f6bfe67';
+  var BUILD = 'bc1e81b8b2';
   function checkUpdate() {
     try {
       fetch(location.pathname + '?_=' + Date.now(), {cache: 'no-store'}).then(function (r) { return r.text(); })
@@ -1256,14 +1266,16 @@
       var n = x.items.length;
       x.items.forEach(function (it, i) {
         var lab = i % 2 === 0 ? 'บันทึกเข้า' : 'บันทึกออก';  // สลับเข้า/ออก เหมือนสีปุ่ม (HR 2026-12-08)
-        html += '<div class="tl"><i class="d-in"></i><div><b>' + lab + '</b> ' + hm(it.t) + ' น.'
+        // HR 2026-12-24: 1 การ์ด = 1 คู่เข้า-ออก · บันทึกออกย่อหน้าอยู่ใต้บันทึกเข้า · เข้า = เขียว ออก = แดง (สีเดียวกับปุ่ม)
+        var o = i % 2 === 1;
+        html += (o ? '' : '<div class="iop">') + '<div class="ior' + (o ? ' ioo' : '') + '"><i class="' + (o ? 'd-out' : 'd-in') + '"></i><div>'
+          + '<b class="' + (o ? 'lout' : 'lin') + '">' + lab + '</b> <span class="tm">' + hm(it.t) + ' น.</span>'
           + (it.dup > 1 ? ' <span class="muted">(กดซ้ำ ' + it.dup + ')</span>' : '')
-          + phBtn(it)
-          + '<br><span class="pl">' + (it.fix ? '✏️ ' + esc(it.place) : it.gps ? '📍 ' + esc(it.place || 'มีพิกัด') : '⚠️ ไม่มีพิกัด') + '</span></div></div>';
+          + '<br><span class="pl">' + (it.fix ? '✏️ ' + esc(it.place) : it.gps ? '📍 ' + esc(it.place || 'มีพิกัด') : '⚠️ ไม่มีพิกัด') + '</span></div>'
+          + phBtn(it) + '</div>'
+          + (n === 1 && ty === 'work' && selDay === t ? '<div class="ior ioo"><i class="d-one"></i><div class="muted">รอบันทึกออก</div></div>' : '')
+          + (o || i === n - 1 ? '</div>' : '');
       });
-      if (n === 1 && ty === 'work' && selDay === t) {
-        html += '<div class="tl"><i class="d-one"></i><div><b>รอบันทึกออก</b></div></div>';
-      }
       var tags = resultTags(x.r);
       if (tags) html += '<div class="tl"><i class="d-shift"></i><div><b>' + (selDay === t ? 'ผลวันนี้' : 'ผลของวันนี้ตามกฎบริษัท') + '</b><br>' + tags + '</div></div>';
       if (x.req && x.req.length) html += '<div class="tl"><i class="d-late"></i><div><b>คำขอแก้ไขเวลา</b><br>' + reqTags(x.req) + '</div></div>';
