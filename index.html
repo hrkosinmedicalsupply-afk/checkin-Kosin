@@ -223,7 +223,7 @@
   }});
 </script>
 <script>
-  var BUILD = '4cabaa8724';
+  var BUILD = '938f6bfe67';
   function checkUpdate() {
     try {
       fetch(location.pathname + '?_=' + Date.now(), {cache: 'no-store'}).then(function (r) { return r.text(); })
@@ -354,30 +354,60 @@
     openCam();  // ถ่ายเซลฟี่ไปพร้อมกับที่อ่าน GPS
     msg('warn', '⏳ กำลังหาตำแหน่ง GPS... (รอสักครู่ อย่าปิดหน้านี้)');
     if (!navigator.geolocation) { gpsFail({code: 0}); return; }
-    // อ่าน GPS หลายครั้งในไม่กี่วินาที: GPS จริงจะขยับเล็กน้อยทุกครั้ง แอปหลอกมักให้ค่าเดิมเป๊ะ
-    var samples = [], done = false, wid = null, quit = null;
+    readGps(navigator.geolocation, gotGps, gpsFail, function () {
+      if (!camCancelled) msg('warn', '⏳ กำลังรอตำแหน่งล่าสุดจากมือถือ... (ไม่เกิน 20 วินาที อย่าปิดหน้านี้)');
+    });
+  }
+
+  // อ่าน GPS หลายครั้งในไม่กี่วินาที: GPS จริงจะขยับเล็กน้อยทุกครั้ง แอปหลอกมักให้ค่าเดิมเป๊ะ
+  // HR 2026-12-24: iPhone บางเครื่องส่งตำแหน่งเก่าที่ค้างไว้ (3–10 นาทีก่อน ตอนยังเดินทาง) → ขึ้นนอกออฟฟิศทั้งที่ถึงแล้ว
+  // พิกัดเก่าเกิน 1 นาทีจึงไม่ใช้ ขอใหม่ทุก 4 วิ · ครบ 22 วิยังไม่ได้ของใหม่ → ใช้ของเก่า (ระบบติดป้าย "พิกัดเก่า" ให้ HR เห็น)
+  function readGps(geo, ok, fail, onOld) {
+    var fresh = [], old = [], done = false, wid = null, quit = null, ask = null, t1 = 0;
+    function stop() { done = true; if (wid !== null) geo.clearWatch(wid); clearTimeout(quit); clearInterval(ask); }
     function finish() {
-      if (done) return; done = true;
-      if (wid !== null) navigator.geolocation.clearWatch(wid);
-      clearTimeout(quit);
-      if (!samples.length) { gpsFail({code: 3}); return; }
-      var best = samples.slice().sort(function (a, b) { return a.coords.accuracy - b.coords.accuracy; })[0];
+      if (done) return; stop();
+      var samples = fresh.length ? fresh : old;
+      if (!samples.length) { fail({code: 3}); return; }
+      // ปกติเอาอันที่แม่นที่สุด · มีแต่ของเก่า → เอาอันที่ใหม่ที่สุด
+      var best = samples.slice().sort(function (a, b) {
+        return fresh.length ? a.coords.accuracy - b.coords.accuracy : b.timestamp - a.timestamp; })[0];
       var keys = {}, spread = 0, c0 = samples[0].coords;
       samples.forEach(function (s) {
         keys[s.coords.latitude.toFixed(7) + ',' + s.coords.longitude.toFixed(7)] = 1;
         var dy = (s.coords.latitude - c0.latitude) * 111320, dx = (s.coords.longitude - c0.longitude) * 111320;
         spread = Math.max(spread, Math.sqrt(dx * dx + dy * dy));
       });
-      gotGps(best.coords, {n: samples.length, uniq: Object.keys(keys).length, spread: Math.round(spread * 100) / 100,
+      // ตำแหน่งค้างย่อมซ้ำค่าเดิม ไม่ใช่แอปหลอก → มีแต่ของเก่านับเป็นครั้งเดียว
+      ok(best.coords, {n: fresh.length || 1, uniq: Object.keys(keys).length, spread: Math.round(spread * 100) / 100,
         age: Math.max(0, (Date.now() - best.timestamp) / 1000)});
     }
-    wid = navigator.geolocation.watchPosition(function (p) {
-      samples.push(p);
-      if (samples.length === 1) setTimeout(finish, 3500);  // ได้ค่าแรกแล้ว รอเก็บเพิ่มอีกไม่เกิน 3.5 วิ
-      if (samples.length >= 4) finish();
-    }, function (e) { if (!samples.length) { done = true; navigator.geolocation.clearWatch(wid); clearTimeout(quit); gpsFail(e); } },
-      {enableHighAccuracy: true, timeout: 20000, maximumAge: 0});
+    function got(p) {
+      if (done) return;
+      var now = Date.now(), isOld = now - p.timestamp > 60000;
+      if (isOld && old.length) {
+        // นาฬิกาเครื่องเพี้ยน: เวลาในพิกัดดูเก่า แต่เดินไปพร้อมเวลาจริง = ตำแหน่งสด ไม่ต้องรอ
+        var step = p.timestamp - old[0].timestamp;
+        if (step > 0 && step <= now - t1 + 2000) isOld = false;
+      }
+      if (isOld) {
+        old.push(p);
+        if (old.length === 1) {
+          t1 = now;
+          var again = function () { geo.getCurrentPosition(got, function () {}, {enableHighAccuracy: true, timeout: 15000, maximumAge: 0}); };
+          ask = setInterval(again, 4000);
+          onOld();
+          again();
+        }
+        return;
+      }
+      fresh.push(p); clearInterval(ask);
+      if (fresh.length === 1) setTimeout(finish, 3500);  // ได้ค่าแรกแล้ว รอเก็บเพิ่มอีกไม่เกิน 3.5 วิ
+      if (fresh.length >= 4) finish();
+    }
     quit = setTimeout(finish, 22000);
+    wid = geo.watchPosition(got, function (e) { if (!done && !fresh.length && !old.length) { stop(); fail(e); } },
+      {enableHighAccuracy: true, timeout: 20000, maximumAge: 0});
   }
 
   // ---- รอทั้ง GPS และรูปเซลฟี่ ครบแล้วค่อยส่ง ----
